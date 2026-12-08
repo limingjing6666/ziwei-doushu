@@ -24,6 +24,7 @@ export interface InsightPanelProps {
   selectedSiHua?: { starName: string; siHua: string; view: TimeView } | null;
   view?: AiView;
   className?: string;
+  isExample?: boolean;
 }
 export interface Message extends ChatMessage {
   hidden?: boolean;
@@ -41,10 +42,11 @@ const TOPICS = [
   ['personality', '性格', '【性格】首句直答性格特点。之后分节：行为方式（看命宫与身宫）、人际互动（看迁移宫与仆役宫）、优势与课题（看福德宫与四化）、三条建议。', '继续追问，如：我的性格有哪些优点和短板？'],
 ] as const;
 export type TopicKey = typeof TOPICS[number][0];
+const EXAMPLE_QUESTION = "这张盘该从哪儿看起？挑一个宫，用两三句大白话解释。";
 const EMPTY_TOPICS: Record<TopicKey, Message[]> = { overview: [], love: [], career: [], wealth: [], health: [], personality: [] };
 
 /** 每张盘自动请求一次整盘；盘面点击仍只更新简介，不自动滚动。 */
-export default function InsightPanel({ chart, selectedPalace, selectedStar, selectedSiHua, view, className }: InsightPanelProps) {
+export default function InsightPanel({ chart, selectedPalace, selectedStar, selectedSiHua, view, className, isExample = false }: InsightPanelProps) {
   const [topics, setTopics] = useState<Record<TopicKey, Message[]>>(EMPTY_TOPICS);
   const [input, setInput] = useState('');
   const [topicLoading, setTopicLoading] = useState<Partial<Record<TopicKey, boolean>>>({});
@@ -82,19 +84,23 @@ export default function InsightPanel({ chart, selectedPalace, selectedStar, sele
     void execute(topic, { chart: { ...chart, birthInfo }, messages: (standalone ? next.slice(-1) : next.filter(m => m.content).slice(-12)).map(m => ({ role: m.role, content: m.content.slice(0, 2000) })), view: currentView, birthTimeKnown: chart.birthInfo.birthTimeKnown !== false, mode }, next.length, fresh);
   };
   const send = sendTo(activeTopic);
-  useEffect(() => scheduleAutoOverview(overviewSent.current, chart, () => {
-    const saved = loadTopics(chart);
-    setActiveTopic(saved.active ?? 'overview');
-    setTopics({ ...EMPTY_TOPICS, ...saved.topics });
-    const send = sendTo('overview', []);
-    if (!saved.topics.overview?.length) send(TOPICS[0][2], 'overview', true, true);
+  useEffect(() => {
+    if (isExample) return;
+    return scheduleAutoOverview(overviewSent.current, chart, () => {
+      const saved = loadTopics(chart);
+      setActiveTopic(saved.active ?? 'overview');
+      setTopics({ ...EMPTY_TOPICS, ...saved.topics });
+      const send = sendTo('overview', []);
+      if (!saved.topics.overview?.length) send(TOPICS[0][2], 'overview', true, true);
+    });
     // Only a new chart triggers this effect; selection/view changes remain manual.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [chart]);
+  }, [chart, isExample]);
   useEffect(() => {
+    if (isExample) return;
     const settled = TOPICS.filter(([key]) => topics[key].length && !request.current.has(key) && !topicLoading[key] && !topicErrors[key] && topics[key].every(m => m.role !== 'assistant' || m.content)).map(([key]) => [key, topics[key]]);
     saveTopics(chart, Object.fromEntries(settled));
-  }, [chart, topics, topicLoading, topicErrors]);
+  }, [chart, isExample, topics, topicLoading, topicErrors]);
   const localQuestion = selectedStar ? `请解读${selectedPalace?.name ?? ''}的${selectedStar.name}，第一句给白话结论，再充分说明依据与建议。`
     : selectedSiHua ? `请解读当前所选视图的${selectedSiHua.starName}化${selectedSiHua.siHua}，第一句给白话结论，再充分说明依据与建议。`
     : selectedPalace ? `请解读${selectedPalace.name}，第一句给白话结论，再充分说明依据与建议。` : '';
@@ -107,18 +113,25 @@ export default function InsightPanel({ chart, selectedPalace, selectedStar, sele
       <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line/12 px-3 py-2 sm:px-4">
         {TOPICS.map(([key, label, question]) => {
           const send = sendTo(key);
-          return <button key={key} type="button" disabled={topicLoading[key]} aria-pressed={activeTopic === key} onClick={() => { setActiveTopic(key); saveTopics(chart, {}, key); if (!topics[key].length && !request.current.has(key)) send(question, 'overview', true, true); }} className={cn('inline-flex h-9 items-center rounded-sm border px-2.5 text-[12px] transition-colors disabled:opacity-45', activeTopic === key ? 'border-cinnabar/35 bg-cinnabar/8 font-medium text-cinnabar' : 'border-line/20 text-ink-2 hover:bg-surface-2')}>{label}</button>;
+          return <button key={key} type="button" disabled={topicLoading[key]} aria-pressed={activeTopic === key} onClick={() => { setActiveTopic(key); if (!isExample) saveTopics(chart, {}, key); if (!topics[key].length && !request.current.has(key)) send(question, 'overview', true, true); }} className={cn('inline-flex h-9 items-center rounded-sm border px-2.5 text-[12px] transition-colors disabled:opacity-45', activeTopic === key ? 'border-cinnabar/35 bg-cinnabar/8 font-medium text-cinnabar' : 'border-line/20 text-ink-2 hover:bg-surface-2')}>{label}</button>;
         })}
-        <Button variant="secondary" size="sm" className="ml-auto" disabled={loading} onClick={() => { if (window.confirm('重新解读会替换这个板块现在的内容和追问，确定吗？')) sendTo(activeTopic, [])(TOPICS.find(([key]) => key === activeTopic)![2], 'overview', true, true, true); }}>重新解读</Button>
+        <Button variant="secondary" size="sm" className="ml-auto" disabled={loading || (isExample && !messages.length)} onClick={() => { if (window.confirm('重新解读会替换这个板块现在的内容和追问，确定吗？')) sendTo(activeTopic, [])(TOPICS.find(([key]) => key === activeTopic)![2], 'overview', true, true, true); }}>重新解读</Button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 sm:px-4">
         {(selectedPalace || selectedSiHua) && <div className="rounded-sm border border-line/20 bg-surface-2 p-3 text-sm text-ink-2" aria-label="简介">
           {selectedPalace && <><h3><Term name={selectedPalace.name} /></h3><p className="my-2">{termDescription(selectedPalace.name)}</p><p>主星：{selectedPalace.stars.filter(s => s.type === 'major').map(s => s.name).join('、') || '空宫，可参考对宫主星'}</p></>}
           {selectedStar && <p className="my-2"><Term name={selectedStar.name} />：{termDescription(selectedStar.name)}</p>}
           {selectedSiHua && <p><Term name={`化${selectedSiHua.siHua}`} />：{termDescription(`化${selectedSiHua.siHua}`)}</p>}
-          <Button variant="secondary" className="mt-3" disabled={loading || !!topicLoading.overview} onClick={() => { setActiveTopic('overview'); saveTopics(chart, {}, 'overview'); const send = sendTo('overview'); send(localQuestion, 'detail', true, true); }}>让 AI 解读{selectedStar ? '这颗星' : selectedSiHua ? '这一四化' : '这一宫'}</Button>
+          <Button variant="secondary" className="mt-3" disabled={loading || !!topicLoading.overview} onClick={() => { setActiveTopic('overview'); if (!isExample) saveTopics(chart, {}, 'overview'); const send = sendTo('overview'); send(localQuestion, 'detail', true, true); }}>让 AI 解读{selectedStar ? '这颗星' : selectedSiHua ? '这一四化' : '这一宫'}</Button>
         </div>}
-        {!messages.length && <p className="py-6 text-[13px] text-ink-3">选一个话题，或直接在下面提问。</p>}
+        {!messages.length && (isExample && activeTopic === 'overview'
+          ? <div className="space-y-2 py-3">
+            <p className="text-sm text-ink-2">第一次看？可以先试试这个问题。</p>
+            <Button variant="secondary" className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-left" onClick={() => send(EXAMPLE_QUESTION)}>
+              {EXAMPLE_QUESTION}
+            </Button>
+          </div>
+          : <p className="py-6 text-[13px] text-ink-3">选一个话题，或直接在下面提问。</p>)}
         <div className="space-y-4" aria-live="polite">{messages.map((m, i) => {
           const interpretation = m.interpretation;
           return m.role === 'user' && m.hidden ? null : m.role === 'user' ? <div key={i} className="flex justify-end"><p className="max-w-[85%] break-words rounded-sm border border-line/20 bg-surface-2 px-3 py-2 text-[13px] text-ink-2">{m.content}</p></div> : <div key={i}><p className="mb-1.5 text-xs text-ink-3">命理解读</p><AiProse text={m.content} streaming={loading && i === messages.length - 1} highlightFirstSentence />
@@ -129,7 +142,7 @@ export default function InsightPanel({ chart, selectedPalace, selectedStar, sele
         <AiErrorNotice error={error} loading={loading} retry={() => { if (last.current) void execute(activeTopic, last.current.payload, last.current.index, last.current.fresh); }} />
       </div>
       <form className="shrink-0 border-t border-line/12 px-3 py-2.5 sm:px-4" onSubmit={e => { e.preventDefault(); send(input); }}>
-        <div className="flex items-center gap-2"><Input aria-label="向 AI 提问" className="min-w-0" maxLength={2000} value={input} onChange={e => setInput(e.target.value)} placeholder={TOPICS.find(([key]) => key === activeTopic)![3]} disabled={loading} /><Button type="submit" variant="secondary" disabled={loading || !input.trim()} className="shrink-0">{loading ? '生成中' : '追问'}</Button></div>
+        <div className="flex items-center gap-2"><Input aria-label="向 AI 提问" className="min-w-0" maxLength={2000} value={input} onChange={e => setInput(e.target.value)} placeholder={isExample && !messages.length ? "也可以直接问你想知道的事" : TOPICS.find(([key]) => key === activeTopic)![3]} disabled={loading} /><Button type="submit" variant="secondary" disabled={loading || !input.trim()} className="shrink-0">{loading ? '生成中' : isExample && !messages.length ? '发送' : '追问'}</Button></div>
       </form>
     </Card>
   );

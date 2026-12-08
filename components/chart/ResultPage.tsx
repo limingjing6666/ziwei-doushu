@@ -18,6 +18,7 @@ export interface ResultPageProps {
   chart: ZiweiChart;
   onReset: () => void;
   useTrueSolar?: boolean;
+  isExample?: boolean;
 }
 
 /**
@@ -25,7 +26,7 @@ export interface ResultPageProps {
  * 顶部命盘信息条；桌面两栏（左：运限 + 4×4 命盘 + 图例，右：AI 解读）；
  * 移动端单列（命盘在上、AI 在下），说明文字与操作均为 ≥36px 触控目标。
  */
-export default function ResultPage({ chart, onReset, useTrueSolar }: ResultPageProps) {
+export default function ResultPage({ chart, onReset, useTrueSolar, isExample = false }: ResultPageProps) {
   const [selectedPalace, setSelectedPalace] = useState<Palace | null>(null);
 
   const [selectedStar, setSelectedStar] = useState<Star | null>(null);
@@ -43,8 +44,9 @@ export default function ResultPage({ chart, onReset, useTrueSolar }: ResultPageP
 
   return (
     <div className="container-wide py-6 md:py-8">
-      <ChartMetaBar chart={chart} onReset={onReset} useTrueSolar={useTrueSolar} />
-      <Button variant="secondary" className="my-3 w-full lg:hidden" onClick={askAi}>AI 解读 · 点这里直接问</Button>
+      <ChartMetaBar chart={chart} onReset={onReset} useTrueSolar={useTrueSolar} isExample={isExample} />
+      {isExample && <p className="ux-notice mt-3">这是公开示例。可以先点一个宫位，也可以直接问 AI，不用填写出生信息。</p>}
+      <Button variant="secondary" className="my-3 w-full lg:hidden" onClick={askAi}>{isExample ? "去问 AI" : "AI 解读 · 点这里直接问"}</Button>
       {birthInfo.timeBasis ? <p role="note" className="ux-notice my-3">你选了「{birthInfo.timeBasis.segmentLabel}」，按中间 {birthInfo.timeBasis.clock} 排盘，出生地校正后为{SHICHEN[birthInfo.hour].name}。想更准，重新起盘填具体时间。</p>
         : birthInfo.birthTimeKnown !== false && inputDate && chartDate !== inputDate && <p role="note" className="ux-notice my-3">按出生地校正后，排盘日是 {chartDate}（{chartDate > inputDate ? '次日' : '前一日'}）。</p>}
       <ResultGuide />
@@ -69,6 +71,7 @@ export default function ResultPage({ chart, onReset, useTrueSolar }: ResultPageP
             selectedStar={selectedStar}
             selectedSiHua={selectedSiHua}
             view={buildAiView(chart, view, year)}
+            isExample={isExample}
             className="min-h-[420px]"
           />
         </aside>

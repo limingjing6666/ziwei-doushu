@@ -160,6 +160,34 @@ async function main() {
       cleanText();
       await askAi();
     }
+    // A viewer trying the public example should not trigger or inherit a personal reading.
+    await newRoot();
+    const example = generateChart({ year: 1990, month: 5, day: 9, hour: 4, gender: 'male' });
+    const { saveTopics, loadTopics } = require('../../lib/ai/topic-store') as typeof import('../../lib/ai/topic-store');
+    const stored = [{ role: 'assistant', content: '已有个人解读' }] as const;
+    saveTopics(example, { overview: [...stored] });
+    const personalForm = sessionStorage.getItem('tianjipan-chart');
+    const before = requestAiSpy.mock.callCount();
+    const exitExample = mock.fn();
+    await act(async () => root.render(<ResultPage chart={example} isExample useTrueSolar={false} onReset={exitExample} />));
+    await flush();
+    assert.equal(boardCount(), 1);
+    assert.match(container.querySelector('h1')!.textContent!, /示例命盘/);
+    assert.doesNotMatch(container.textContent!, /已有个人解读/);
+    assert.equal(requestAiSpy.mock.callCount(), before, '试玩不自动请求整盘');
+    assert.equal(container.querySelector<HTMLInputElement>('[aria-label="向 AI 提问"]')!.disabled, false);
+    await click(button('去问 AI'));
+    await click(container.querySelector('[aria-label="选择命宫"]'));
+    assert.ok(button('让 AI 解读这一宫'));
+    assert.equal(requestAiSpy.mock.callCount(), before, '点宫位只看简介');
+    const exampleQuestion = '这张盘该从哪儿看起？挑一个宫，用两三句大白话解释。';
+    await click(button(exampleQuestion));
+    assert.equal(requestAiSpy.mock.callCount(), before + 1);
+    assert.match(container.textContent!, /mock 本地测试/);
+    assert.deepEqual(loadTopics(example).topics.overview, stored, '试玩回答不覆盖同期个人盘记录');
+    assert.equal(sessionStorage.getItem('tianjipan-chart'), personalForm, '试玩不改个人表单');
+    await click(button('排自己的盘'));
+    assert.equal(exitExample.mock.callCount(), 1);
     console.log('✓ Fuzzy UI: 旧空盘会话→同入口单盘→自动整盘/话题/追问、AI请求无新增字段、刷新保盘、三模式按钮与仅点击滚动（全 mock）');
   } finally {
     await act(async () => root.unmount());
