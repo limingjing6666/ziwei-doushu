@@ -64,10 +64,11 @@ export interface ChartMetaBarProps {
   onReset: () => void;
   useTrueSolar?: boolean;
   className?: string;
+  isExample?: boolean;
 }
 
 /** 命盘信息条：顶部一行身份信息 + 现成字段摘要 + 重新起盘。 */
-export default function ChartMetaBar({ chart, onReset, useTrueSolar, className }: ChartMetaBarProps) {
+export default function ChartMetaBar({ chart, onReset, useTrueSolar, className, isExample = false }: ChartMetaBarProps) {
   const items = buildMetaItems(chart, useTrueSolar);
   const name = chart.birthInfo.name?.trim();
   const gender = chart.birthInfo.gender === "male" ? "男" : "女";
@@ -76,9 +77,9 @@ export default function ChartMetaBar({ chart, onReset, useTrueSolar, className }
     <Card className={cn("px-4 py-3.5 sm:px-5 sm:py-4", className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="hidden text-[12px] tracking-[0.18em] text-ink-3 sm:block">命盘结果</p>
+          <p className="hidden text-[12px] tracking-[0.18em] text-ink-3 sm:block">{isExample ? "试玩" : "命盘结果"}</p>
           <h1 className="break-all font-serif text-[20px] font-semibold leading-tight tracking-[0.02em] text-ink sm:mt-1 sm:text-[26px]">
-            {name ? `${name.slice(0, 20)}${name.length > 20 ? '…' : ''} · 紫微斗数命盘` : "紫微斗数命盘"}
+            {name ? `${name.slice(0, 20)}${name.length > 20 ? '…' : ''} · 紫微斗数命盘` : isExample ? "示例命盘" : "紫微斗数命盘"}
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:mt-2">
             <Badge tone="muted">{gender}</Badge>
@@ -91,8 +92,8 @@ export default function ChartMetaBar({ chart, onReset, useTrueSolar, className }
           onClick={onReset}
           className="shrink-0 max-sm:!h-8 max-sm:!px-3 max-sm:!text-[13px]"
         >
-          <IconRefresh size={16} />
-          重新起盘
+          {!isExample && <IconRefresh size={16} />}
+          {isExample ? "排自己的盘" : "重新起盘"}
         </Button>
       </div>
 

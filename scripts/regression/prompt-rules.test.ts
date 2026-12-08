@@ -41,7 +41,7 @@ assert.match(panel, /\['health', '健康'/);
 assert.doesNotMatch(panel, /身心状态|\['rhythm'|不断言婚期|请简要解读/);
 assert.match(panel, /容易遇到对象、结婚或感情变动的大限\/流年/);
 assert.match(panel, /send\(question, 'overview', true, true\)/);
-assert.match(panel, /placeholder=\{TOPICS\.find\(\(\[key\]\) => key === activeTopic\)!\[3\]\}/);
+assert.match(panel, /placeholder=\{isExample && !messages\.length \? "[^"]+" : TOPICS\.find\(\(\[key\]\) => key === activeTopic\)!\[3\]\}/);
 for (const hint of ['今年运势的重点是什么？', '我的正缘大概什么时候出现？', '今年适合换工作吗？', '我适合投资，还是稳健存钱？', '为什么我总是很累、睡不好？', '我的性格有哪些优点和短板？']) assert.ok(panel.includes(`'继续追问，如：${hint}']`), hint);
 assert.match(readFileSync('lib/ai/handler.ts', 'utf8'), /startedAt \+ provider\.requestTimeoutMs/);
 const maxProvider = resolveAiProvider({ provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' }, new Request('http://localhost'), 'fixture-key');

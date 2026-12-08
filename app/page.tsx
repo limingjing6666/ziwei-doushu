@@ -78,8 +78,8 @@ export default function HomePage() {
                 排一张盘
                 <IconArrowRight size={16} />
               </Link>
-              <Link href="#sample-chart" className={buttonClasses("secondary", "lg")}>
-                看示例盘
+              <Link href="/chart/example" className={buttonClasses("secondary", "lg")}>
+                用示例盘试聊
               </Link>
             </div>
 
