@@ -15,7 +15,7 @@ const SECTIONS: LegalSection[] = [
   { id: 'changes', title: '8. 政策更新' },
 ];
 export default function PrivacyPage() {
-  return <LegalLayout title="隐私政策" updated="2026年11月25日" sections={SECTIONS} other={{ href: '/terms', label: '服务条款' }}>
+  return <LegalLayout title="隐私政策" updated="2026年12月26日" sections={SECTIONS} other={{ href: '/terms', label: '服务条款' }}>
     <h2 id="collect" className="scroll-mt-24">1. 出生信息与对话</h2>
     <p>排盘在浏览器中完成；填写的出生信息和排出的命盘保存在本次打开的浏览器标签页（sessionStorage）中，刷新页面可恢复，关闭标签页后清除。AI 解读结果与追问对话按话题保存在你自己浏览器的 localStorage 中（只在你的设备上，不上传、不存放在本站服务器），以出生信息的哈希值区分命盘，键名不含姓名和出生地点，最多保留最近 20 张盘的结果；之后再排同一张盘时可直接看到。请勿输入不必要的身份、联系方式等敏感信息。</p>
     <h2 id="use" className="scroll-mt-24">2. 请求 AI 时发送什么</h2>
@@ -28,10 +28,12 @@ export default function PrivacyPage() {
     <p>为防止滥用，AI 接口以请求 IP 的 SHA-256 摘要进行每分钟、每日计数。配置 Upstash Redis 时将摘要键与短期计数发送给 Upstash，不发送命盘和对话；未配置时只作服务器实例内存计数。计数按短期窗口过期。</p>
     <h2 id="security" className="scroll-mt-24">4. 信息安全</h2>
     <p>生产环境应使用 HTTPS；AI 密钥仅留在服务端，接口限制输入大小、来源与频率。任何网络传输都存在风险，请仅在获得对方同意后提交其出生信息。</p>
+    <h3>账号与登录</h3>
+    <p>使用邮箱验证码登录时，本站保存你的邮箱地址、账号创建与最近登录时间，以及登录会话记录（令牌仅保存哈希）。验证码仅保存哈希、10 分钟内有效，发送记录（含请求 IP 的哈希摘要）用于限流并在一天后清理。验证码邮件由 Resend 发送，该服务会处理收件邮箱与邮件内容。账号数据不与生辰信息或解读内容关联。</p>
     <h2 id="rights" className="scroll-mt-24">5. 你的权利</h2>
     <p>可在浏览器设置中清除本站数据。当前未提供个人数据导出入口，命盘与 AI 解读结果仅保存在你自己的浏览器中。</p>
     <h2 id="cookies" className="scroll-mt-24">6. 浏览器存储与清理</h2>
-    <p>当前页面使用 sessionStorage（tianjipan-chart）在本次标签页内保留排盘表单与命盘，并使用 localStorage 保存主题偏好（ziwei-theme）、是否关闭首次阅读引导（tianjipan-result-guide-v1），以及各话题的 AI 解读结果（键名以 tianjipan-ai-topics-v1 开头，最多保留最近 20 张盘的 AI 解读）。没有用于登录或保存命盘的本站 cookie。旧版本使用者可能有残留数据；可以在浏览器设置中清除本站存储。禁用浏览器存储不影响本次排盘，但主题和引导偏好可能不能记住。</p>
+    <p>当前页面使用 sessionStorage（tianjipan-chart）在本次标签页内保留排盘表单与命盘，并使用 localStorage 保存主题偏好（ziwei-theme）、是否关闭首次阅读引导（tianjipan-result-guide-v1），以及各话题的 AI 解读结果（键名以 tianjipan-ai-topics-v1 开头，最多保留最近 20 张盘的 AI 解读）。登录后本站会设置一个仅用于保持登录状态的 cookie（tjp_session，HttpOnly，30 天有效，退出登录即失效）；没有用于保存命盘的本站 cookie。旧版本使用者可能有残留数据；可以在浏览器设置中清除本站存储。禁用浏览器存储不影响本次排盘，但主题和引导偏好可能不能记住。</p>
     <h2 id="minors" className="scroll-mt-24">7. 未成年人</h2>
     <p>本站面向成年用户；未成年人应在监护人同意下使用，不得将解读用于重大人生决策。</p>
     <h2 id="changes" className="scroll-mt-24">8. 政策更新</h2>

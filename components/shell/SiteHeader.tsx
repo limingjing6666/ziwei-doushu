@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { buttonClasses } from "@/components/ui/Button";
 import { cn } from "@/lib/ui/cn";
 import { ThemeToggle } from "./ThemeToggle";
+import { AuthNav } from "@/components/auth/AuthNav";
 
 const NAV = [
   { href: "/chart", label: "排盘" },
@@ -68,6 +69,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          <AuthNav />
           <ThemeToggle />
           <Link
             href="/chart"
