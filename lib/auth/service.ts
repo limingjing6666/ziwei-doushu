@@ -5,13 +5,24 @@ import { sendLoginCode } from './mail';
 import {
   AuthError, CODE_DAILY_PER_EMAIL, CODE_DAILY_PER_IP, CODE_MAX_ATTEMPTS,
   CODE_MINUTE_PER_IP, CODE_RESEND_MS, CODE_TTL_MS, SESSION_TTL_MS,
-  codeMatches, generateCode, generateSessionToken, hashCode, hashToken,
+  LOGIN_FAILURE_WINDOW_MS, LOGIN_MAX_FAILURES_PER_EMAIL,
+  LOGIN_MAX_FAILURES_PER_EMAIL_IP, LOGIN_MAX_FAILURES_PER_IP,
+  codeMatches, generateCode, generateSessionToken, hashCode, hashPassword,
+  hashToken, validateNewPassword, verifyPassword,
 } from './core';
 
-export interface AuthUser { id: string; email: string; createdAt: string }
+export interface AuthUser { id: string; email: string; createdAt: string; hasPassword: boolean }
 type SendMail = (email: string, code: string) => Promise<void>;
 
-// 发送验证码。防枚举：无论邮箱是否已注册，行为与响应完全一致（登录即注册）。
+function toAuthUser(row: { id: string; email: string; created_at: unknown; password_hash?: string | null }): AuthUser {
+  return {
+    id: row.id, email: row.email,
+    createdAt: new Date(row.created_at as string).toISOString(),
+    hasPassword: Boolean(row.password_hash),
+  };
+}
+
+// 发送验证码（注册 / 重置密码共用）。防枚举：无论邮箱是否已注册，行为与响应一致。
 export async function requestLoginCode(
   db: Queryable, email: string, ipHash: string,
   send: SendMail = sendLoginCode, now = Date.now(),
@@ -46,12 +57,9 @@ export async function requestLoginCode(
   }
 }
 
-// 校验验证码并登录（新邮箱自动建号）。返回会话令牌原文，只经 HttpOnly cookie 下发。
-export async function verifyLoginCode(
-  db: Queryable, email: string, code: string, now = Date.now(),
-): Promise<{ user: AuthUser; token: string }> {
+// 校验并消费验证码（一次性）。失败计数与上限沿用验证码登录时期的规则。
+async function consumeCode(db: Queryable, email: string, code: string, now: number): Promise<void> {
   if (!/^\d{6}$/.test(code)) throw new AuthError(400, '请输入 6 位数字验证码。');
-  await ensureAuthSchema(db);
   const rows = (await db.query(
     `SELECT id, code_hash, attempts, expires_at FROM email_codes
      WHERE email = $1 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1`,
@@ -69,34 +77,120 @@ export async function verifyLoginCode(
     throw new AuthError(400, '验证码不正确，请检查后重试。');
   }
   await db.query('UPDATE email_codes SET consumed_at = $2 WHERE id = $1', [row.id, new Date(now)]);
-  const user = (await db.query(
-    `INSERT INTO users (id, email, last_login_at) VALUES ($1,$2,$3)
-     ON CONFLICT (email) DO UPDATE SET last_login_at = EXCLUDED.last_login_at
-     RETURNING id, email, created_at`,
-    [randomUUID(), email, new Date(now)],
-  )).rows[0];
+}
+
+async function createSession(db: Queryable, userId: string, now: number): Promise<string> {
   const token = generateSessionToken();
   await db.query(
     'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES ($1,$2,$3,$4,$3)',
-    [hashToken(token), user.id, new Date(now), new Date(now + SESSION_TTL_MS)],
+    [hashToken(token), userId, new Date(now), new Date(now + SESSION_TTL_MS)],
   );
   // 顺手清理过期会话与旧验证码，避免表无限增长。
   await db.query('DELETE FROM sessions WHERE expires_at <= $1', [new Date(now)]);
   await db.query('DELETE FROM email_codes WHERE created_at < $1', [new Date(now - 86400000)]);
-  return { user: { id: user.id, email: user.email, createdAt: new Date(user.created_at).toISOString() }, token };
+  return token;
+}
+
+// 验证码验证 + 设置密码的共用路径（注册与重置仅差对已有密码账号的态度）。
+// 密码先校验再消费验证码，填错密码不会把验证码作废。
+async function setPasswordWithCode(
+  db: Queryable, email: string, code: string,
+  password: unknown, confirmPassword: unknown,
+  mode: 'register' | 'reset', now: number,
+): Promise<{ user: AuthUser; token: string }> {
+  const validPassword = validateNewPassword(password, confirmPassword);
+  await ensureAuthSchema(db);
+  await consumeCode(db, email, code, now);
+  const existing = (await db.query(
+    'SELECT id, email, created_at, password_hash FROM users WHERE email = $1', [email],
+  )).rows[0];
+  if (mode === 'register' && existing?.password_hash) {
+    // 已通过邮箱验证码证明是本人，此时告知已注册不构成枚举泄露。
+    throw new AuthError(409, '该邮箱已注册，请直接用密码登录；忘记密码可用验证码重置。');
+  }
+  const passwordHash = await hashPassword(validPassword);
+  const user = (await db.query(
+    `INSERT INTO users (id, email, password_hash, last_login_at) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (email) DO UPDATE
+       SET password_hash = EXCLUDED.password_hash, last_login_at = EXCLUDED.last_login_at
+     RETURNING id, email, created_at, password_hash`,
+    [randomUUID(), email, passwordHash, new Date(now)],
+  )).rows[0];
+  if (mode === 'reset') {
+    // 重置密码后旧会话全部失效，防旧设备/被盗会话继续可用。
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+  }
+  const token = await createSession(db, user.id, now);
+  return { user: toAuthUser(user), token };
+}
+
+// 注册：邮箱验证码验证 + 设置密码（二次确认），成功自动登录。
+// 验证码时代的老用户（无密码）走注册流程即为其补设密码。
+export async function registerWithCode(
+  db: Queryable, email: string, code: string,
+  password: unknown, confirmPassword: unknown, now = Date.now(),
+): Promise<{ user: AuthUser; token: string }> {
+  return setPasswordWithCode(db, email, code, password, confirmPassword, 'register', now);
+}
+
+// 忘记密码 / 老用户补设密码：验证码验证后重置（二次确认），成功自动登录。
+export async function resetPasswordWithCode(
+  db: Queryable, email: string, code: string,
+  password: unknown, confirmPassword: unknown, now = Date.now(),
+): Promise<{ user: AuthUser; token: string }> {
+  return setPasswordWithCode(db, email, code, password, confirmPassword, 'reset', now);
+}
+
+// 密码登录。失败限流按邮箱、IP、邮箱+IP 三个维度统计 15 分钟窗口；
+// 错误提示统一，不泄露邮箱是否注册、是否已设密码。
+export async function loginWithPassword(
+  db: Queryable, email: string, password: unknown, ipHash: string, now = Date.now(),
+): Promise<{ user: AuthUser; token: string }> {
+  await ensureAuthSchema(db);
+  const failures = (await db.query(
+    `SELECT
+       count(*) FILTER (WHERE email = $1 AND ip_hash = $2)::int AS pair_failures,
+       count(*) FILTER (WHERE email = $1)::int AS email_failures,
+       count(*) FILTER (WHERE ip_hash = $2)::int AS ip_failures
+     FROM login_attempts
+     WHERE success = false AND created_at > $3 AND (email = $1 OR ip_hash = $2)`,
+    [email, ipHash, new Date(now - LOGIN_FAILURE_WINDOW_MS)],
+  )).rows[0];
+  if (failures.pair_failures >= LOGIN_MAX_FAILURES_PER_EMAIL_IP
+    || failures.email_failures >= LOGIN_MAX_FAILURES_PER_EMAIL
+    || failures.ip_failures >= LOGIN_MAX_FAILURES_PER_IP) {
+    throw new AuthError(429, '登录尝试次数过多，请 15 分钟后再试，或用验证码重置密码。');
+  }
+  const candidate = typeof password === 'string' ? password : '';
+  const row = (await db.query(
+    'SELECT id, email, created_at, password_hash FROM users WHERE email = $1', [email],
+  )).rows[0];
+  const ok = candidate.length > 0 && candidate.length <= 1024
+    && await verifyPassword(candidate, row?.password_hash ?? null);
+  await db.query(
+    'INSERT INTO login_attempts (email, ip_hash, success, created_at) VALUES ($1,$2,$3,$4)',
+    [email, ipHash, ok, new Date(now)],
+  );
+  await db.query('DELETE FROM login_attempts WHERE created_at < $1', [new Date(now - 86400000)]);
+  if (!ok || !row) {
+    throw new AuthError(401, '邮箱或密码不正确，请检查后重试。');
+  }
+  await db.query('UPDATE users SET last_login_at = $2 WHERE id = $1', [row.id, new Date(now)]);
+  const token = await createSession(db, row.id, now);
+  return { user: toAuthUser(row), token };
 }
 
 export async function currentUser(db: Queryable, token: string | null, now = Date.now()): Promise<AuthUser | null> {
   if (!token) return null;
   await ensureAuthSchema(db);
   const rows = (await db.query(
-    `SELECT u.id, u.email, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.created_at, u.password_hash FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > $2`,
     [hashToken(token), new Date(now)],
   )).rows;
   if (!rows[0]) return null;
   await db.query('UPDATE sessions SET last_seen_at = $2 WHERE token_hash = $1', [hashToken(token), new Date(now)]);
-  return { id: rows[0].id, email: rows[0].email, createdAt: new Date(rows[0].created_at).toISOString() };
+  return toAuthUser(rows[0]);
 }
 
 export async function logout(db: Queryable, token: string | null): Promise<void> {

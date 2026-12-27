@@ -27,9 +27,13 @@ export function ensureAuthSchema(db: Queryable) {
       await db.query(`CREATE TABLE IF NOT EXISTS users (
         id text PRIMARY KEY,
         email text NOT NULL UNIQUE,
+        password_hash text,
         created_at timestamptz NOT NULL DEFAULT now(),
         last_login_at timestamptz
       )`);
+      // 老表补列：验证码时代注册的用户 password_hash 为 NULL，
+      // 可走「忘记密码/验证码」流程设置密码，兼容已有数据。
+      await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text');
       await db.query(`CREATE TABLE IF NOT EXISTS email_codes (
         id bigserial PRIMARY KEY,
         email text NOT NULL,
@@ -50,6 +54,16 @@ export function ensureAuthSchema(db: Queryable) {
         last_seen_at timestamptz NOT NULL DEFAULT now()
       )`);
       await db.query('CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)');
+      // 密码登录尝试记录：只用于失败限流（邮箱 + IP 哈希维度），定期清理。
+      await db.query(`CREATE TABLE IF NOT EXISTS login_attempts (
+        id bigserial PRIMARY KEY,
+        email text NOT NULL,
+        ip_hash text NOT NULL,
+        success boolean NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      await db.query('CREATE INDEX IF NOT EXISTS login_attempts_email_created ON login_attempts(email, created_at DESC)');
+      await db.query('CREATE INDEX IF NOT EXISTS login_attempts_ip_created ON login_attempts(ip_hash, created_at DESC)');
     })();
     schemas.set(db, ready);
   }
