@@ -46,19 +46,41 @@ export function LoginForm() {
       body: JSON.stringify(body),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "请求失败，请稍后重试。");
+    if (!response.ok) {
+      const err = new Error(data.error || "请求失败，请稍后重试。") as Error & { code?: string };
+      err.code = data.code;
+      throw err;
+    }
     return data;
+  }
+
+  // 发码/提交时后端明示注册状态：已注册切登录、未注册切注册，邮箱保留。
+  function handleAuthStateError(err: unknown): boolean {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "EMAIL_ALREADY_REGISTERED") {
+      switchMode("login");
+      setError("该邮箱已注册，请登录或重置密码。");
+      return true;
+    }
+    if (code === "EMAIL_NOT_REGISTERED") {
+      switchMode("register");
+      setError("该邮箱未注册，请先注册。");
+      return true;
+    }
+    return false;
   }
 
   async function sendCode() {
     setBusy(true); setError(""); setMessage("");
     try {
-      const data = await post("/api/auth/send-code", { email });
+      const data = await post("/api/auth/send-code", { email, purpose: mode === "reset" ? "reset" : "register" });
       setSent(true);
       setCountdown(60);
       setMessage(data.message || "验证码已发送，请查收邮箱。");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "发送失败，请稍后重试。");
+      if (!handleAuthStateError(err)) {
+        setError(err instanceof Error ? err.message : "发送失败，请稍后重试。");
+      }
     } finally {
       setBusy(false);
     }
@@ -89,7 +111,9 @@ export function LoginForm() {
       router.push("/");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
+      if (!handleAuthStateError(err)) {
+        setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
+      }
     } finally {
       setBusy(false);
     }

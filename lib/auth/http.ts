@@ -18,7 +18,8 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
 
 export function authErrorResponse(error: unknown): Response {
   if (error instanceof AuthError || error instanceof AiError) {
-    return Response.json({ error: error.message }, { status: error.status });
+    const code = error instanceof AuthError ? error.code : undefined;
+    return Response.json({ error: error.message, ...(code ? { code } : {}) }, { status: error.status });
   }
   return Response.json({ error: '登录服务暂时不可用，请稍后重试。' }, { status: 503 });
 }

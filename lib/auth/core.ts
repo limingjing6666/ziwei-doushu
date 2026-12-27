@@ -18,7 +18,10 @@ export const LOGIN_MAX_FAILURES_PER_IP = 30; // 同 IP 15 分钟内失败上限�
 
 export class AuthError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message); this.status = status; this.code = code;
+  }
 }
 
 export function normalizeEmail(raw: unknown): string {

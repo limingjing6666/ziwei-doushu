@@ -92,15 +92,18 @@ async function main() {
   assert.ok(unknownEmailError instanceof AuthError && unknownEmailError.status === 401);
   assert.equal((wrongPasswordError as AuthError).message, (unknownEmailError as AuthError).message);
 
-  // 已注册邮箱再走注册：验证码验证后告知已注册（409）
-  await requestLoginCode(db, 'user@example.com', 'ip-hash-1', send, t0 + 61000);
-  await assert.rejects(
-    registerWithCode(db, 'user@example.com', lastCode('user@example.com'), 'password-abc', 'password-abc', t0 + 62000),
-    isStatus(409),
-  );
+  // 已注册邮箱注册发码：发码前直接 409 提示登录/重置，且不发邮件
+  const sentBeforeRegistered = sent.length;
+  const alreadyRegisteredError = await requestLoginCode(
+    db, 'user@example.com', 'ip-hash-1', send, t0 + 61000, 'register',
+  ).catch((e: unknown) => e);
+  assert.ok(alreadyRegisteredError instanceof AuthError && alreadyRegisteredError.status === 409);
+  assert.equal((alreadyRegisteredError as AuthError).code, 'EMAIL_ALREADY_REGISTERED');
+  assert.equal(sent.length, sentBeforeRegistered);
+  // 已注册邮箱直接提交注册也被提前拦截，不消耗手头验证码（重置码随后仍可用，见下）
 
   // 忘记密码：验证码重置（二次确认不一致先拦且不消耗码），旧会话失效，旧密码失效
-  await requestLoginCode(db, 'user@example.com', 'ip-hash-1', send, t0 + 122000);
+  await requestLoginCode(db, 'user@example.com', 'ip-hash-1', send, t0 + 122000, 'reset');
   const resetCode = lastCode('user@example.com');
   await assert.rejects(
     resetPasswordWithCode(db, 'user@example.com', resetCode, 'new-password-1', 'new-password-2', t0 + 123000),
@@ -124,7 +127,8 @@ async function main() {
     loginWithPassword(db, 'legacy@example.com', 'whatever-123', 'ip-hash-2', t0 + 128000),
     isStatus(401),
   );
-  await requestLoginCode(db, 'legacy@example.com', 'ip-hash-2', send, t0 + 129000);
+  // 无密码老用户注册发码放行补设密码
+  await requestLoginCode(db, 'legacy@example.com', 'ip-hash-2', send, t0 + 129000, 'register');
   const legacy = await resetPasswordWithCode(
     db, 'legacy@example.com', lastCode('legacy@example.com'), 'legacy-pass-1', 'legacy-pass-1', t0 + 130000,
   );
@@ -133,6 +137,41 @@ async function main() {
     (await loginWithPassword(db, 'legacy@example.com', 'legacy-pass-1', 'ip-hash-2', t0 + 131000)).user.email,
     'legacy@example.com',
   );
+
+  // 未注册邮箱重置发码：直接提示先注册，不发邮件
+  const sentBeforeUnregistered = sent.length;
+  const notRegisteredError = await requestLoginCode(
+    db, 'ghost@example.com', 'ip-hash-6', send, t0, 'reset',
+  ).catch((e: unknown) => e);
+  assert.ok(notRegisteredError instanceof AuthError && notRegisteredError.status === 404);
+  assert.equal((notRegisteredError as AuthError).code, 'EMAIL_NOT_REGISTERED');
+  assert.equal(sent.length, sentBeforeUnregistered);
+  // 未注册邮箱直接走重置提交也被拦截，不变相建号
+  await requestLoginCode(db, 'ghost@example.com', 'ip-hash-6', send, t0 + 1000, 'register');
+  await assert.rejects(
+    resetPasswordWithCode(db, 'ghost@example.com', lastCode('ghost@example.com'), 'ghost-pass-123', 'ghost-pass-123', t0 + 2000),
+    isStatus(404),
+  );
+  assert.equal(
+    ((await db.query('SELECT count(*)::int AS n FROM users WHERE email = $1', ['ghost@example.com'])).rows as { n: number }[])[0].n,
+    0,
+  );
+
+  // 未注册邮箱 60 秒后可重发：旧码失效、新码可用
+  await requestLoginCode(db, 'resend@example.com', 'ip-hash-7', send, t0, 'register');
+  const oldResendCode = lastCode('resend@example.com');
+  await requestLoginCode(db, 'resend@example.com', 'ip-hash-7', send, t0 + 61000, 'register');
+  const newResendCode = lastCode('resend@example.com');
+  if (oldResendCode !== newResendCode) {
+    await assert.rejects(
+      registerWithCode(db, 'resend@example.com', oldResendCode, 'resend-pass-1', 'resend-pass-1', t0 + 62000),
+      AuthError,
+    );
+  }
+  const resendRegistered = await registerWithCode(
+    db, 'resend@example.com', newResendCode, 'resend-pass-1', 'resend-pass-1', t0 + 63000,
+  );
+  assert.equal(resendRegistered.user.email, 'resend@example.com');
 
   // 密码登录失败限流：同邮箱+IP 15 分钟内失败 5 次后，正确密码也被拒；窗口过后恢复
   await requestLoginCode(db, 'limited@example.com', 'ip-hash-3', send, t0);
