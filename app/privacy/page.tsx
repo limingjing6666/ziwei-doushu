@@ -15,7 +15,7 @@ const SECTIONS: LegalSection[] = [
   { id: 'changes', title: '8. 政策更新' },
 ];
 export default function PrivacyPage() {
-  return <LegalLayout title="隐私政策" updated="2026年12月26日" sections={SECTIONS} other={{ href: '/terms', label: '服务条款' }}>
+  return <LegalLayout title="隐私政策" updated="2026年12月27日" sections={SECTIONS} other={{ href: '/terms', label: '服务条款' }}>
     <h2 id="collect" className="scroll-mt-24">1. 出生信息与对话</h2>
     <p>排盘在浏览器中完成；填写的出生信息和排出的命盘保存在本次打开的浏览器标签页（sessionStorage）中，刷新页面可恢复，关闭标签页后清除。AI 解读结果与追问对话按话题保存在你自己浏览器的 localStorage 中（只在你的设备上，不上传、不存放在本站服务器），以出生信息的哈希值区分命盘，键名不含姓名和出生地点，最多保留最近 20 张盘的结果；之后再排同一张盘时可直接看到。请勿输入不必要的身份、联系方式等敏感信息。</p>
     <h2 id="use" className="scroll-mt-24">2. 请求 AI 时发送什么</h2>
@@ -29,7 +29,7 @@ export default function PrivacyPage() {
     <h2 id="security" className="scroll-mt-24">4. 信息安全</h2>
     <p>生产环境应使用 HTTPS；AI 密钥仅留在服务端，接口限制输入大小、来源与频率。任何网络传输都存在风险，请仅在获得对方同意后提交其出生信息。</p>
     <h3>账号与登录</h3>
-    <p>使用邮箱验证码登录时，本站保存你的邮箱地址、账号创建与最近登录时间，以及登录会话记录（令牌仅保存哈希）。验证码仅保存哈希、10 分钟内有效，发送记录（含请求 IP 的哈希摘要）用于限流并在一天后清理。验证码邮件由 Resend 发送，该服务会处理收件邮箱与邮件内容。账号数据不与生辰信息或解读内容关联。</p>
+    <p>注册时以邮箱验证码验证邮箱归属并设置密码，之后用邮箱与密码登录。本站保存你的邮箱地址、账号创建与最近登录时间、登录会话记录（令牌仅保存哈希），以及密码的加盐哈希（scrypt，服务器不保存密码原文，也无法还原）。验证码仅保存哈希、10 分钟内有效，发送记录（含请求 IP 的哈希摘要）用于限流并在一天后清理；密码登录的尝试记录（邮箱与请求 IP 的哈希摘要、成功与否）用于防止暴力破解，同样定期清理。验证码邮件由 Resend 发送，该服务会处理收件邮箱与邮件内容。账号数据不与生辰信息或解读内容关联。</p>
     <h2 id="rights" className="scroll-mt-24">5. 你的权利</h2>
     <p>可在浏览器设置中清除本站数据。当前未提供个人数据导出入口，命盘与 AI 解读结果仅保存在你自己的浏览器中。</p>
     <h2 id="cookies" className="scroll-mt-24">6. 浏览器存储与清理</h2>
