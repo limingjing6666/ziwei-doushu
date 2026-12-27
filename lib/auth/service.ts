@@ -22,12 +22,25 @@ function toAuthUser(row: { id: string; email: string; created_at: unknown; passw
   };
 }
 
-// 发送验证码（注册 / 重置密码共用）。防枚举：无论邮箱是否已注册，行为与响应一致。
+export type CodePurpose = 'register' | 'reset';
+
+// 发送验证码。按用途明示注册状态（站长要求的一致体验）：
+// 注册时已设密码的邮箱直接提示去登录/重置、不发码；无密码老用户放行补设；
+// 重置时未注册邮箱提示先注册、不发码。登录接口的统一错误话术不受影响。
 export async function requestLoginCode(
   db: Queryable, email: string, ipHash: string,
-  send: SendMail = sendLoginCode, now = Date.now(),
+  send: SendMail = sendLoginCode, now = Date.now(), purpose: CodePurpose = 'register',
 ): Promise<void> {
   await ensureAuthSchema(db);
+  const existing = (await db.query(
+    'SELECT password_hash FROM users WHERE email = $1', [email],
+  )).rows[0];
+  if (purpose === 'register' && existing?.password_hash) {
+    throw new AuthError(409, '该邮箱已注册，请登录或重置密码。', 'EMAIL_ALREADY_REGISTERED');
+  }
+  if (purpose === 'reset' && !existing) {
+    throw new AuthError(404, '该邮箱未注册，请先注册。', 'EMAIL_NOT_REGISTERED');
+  }
   const recent = await db.query(
     `SELECT
        count(*) FILTER (WHERE email = $1 AND created_at > $2)::int AS email_minute,
@@ -100,14 +113,17 @@ async function setPasswordWithCode(
 ): Promise<{ user: AuthUser; token: string }> {
   const validPassword = validateNewPassword(password, confirmPassword);
   await ensureAuthSchema(db);
-  await consumeCode(db, email, code, now);
+  // 注册状态检查提前到消费验证码之前，已注册/未注册都不白白消耗验证码。
   const existing = (await db.query(
     'SELECT id, email, created_at, password_hash FROM users WHERE email = $1', [email],
   )).rows[0];
   if (mode === 'register' && existing?.password_hash) {
-    // 已通过邮箱验证码证明是本人，此时告知已注册不构成枚举泄露。
-    throw new AuthError(409, '该邮箱已注册，请直接用密码登录；忘记密码可用验证码重置。');
+    throw new AuthError(409, '该邮箱已注册，请登录或重置密码。', 'EMAIL_ALREADY_REGISTERED');
   }
+  if (mode === 'reset' && !existing) {
+    throw new AuthError(404, '该邮箱未注册，请先注册。', 'EMAIL_NOT_REGISTERED');
+  }
+  await consumeCode(db, email, code, now);
   const passwordHash = await hashPassword(validPassword);
   const user = (await db.query(
     `INSERT INTO users (id, email, password_hash, last_login_at) VALUES ($1,$2,$3,$4)
